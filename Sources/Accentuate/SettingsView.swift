@@ -45,6 +45,41 @@ private struct ToggleRow: View {
     }
 }
 
+/// Click, then press the new shortcut. Escape cancels.
+private struct ShortcutRecorder: View {
+    @Binding var shortcut: Shortcut
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        Button(recording ? "Type shortcut…" : shortcut.display) {
+            recording ? stop() : start()
+        }
+        .monospacedDigit()
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        recording = true
+        EventTapController.isRecordingShortcut = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { stop(); return nil } // escape
+            if let new = Shortcut(event: event) {
+                shortcut = new
+                stop()
+            }
+            return nil
+        }
+    }
+
+    private func stop() {
+        recording = false
+        EventTapController.isRecordingShortcut = false
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+
 // MARK: View
 
 struct SettingsView: View {
@@ -67,6 +102,14 @@ struct SettingsView: View {
                     sensitivityRow
                 }
                 Card {
+                    HStack {
+                        Text("Correct selected text")
+                        Spacer()
+                        ShortcutRecorder(shortcut: $model.shortcut)
+                    }
+                    .frame(height: 44)
+                }
+                Card {
                     ToggleRow(title: "Start at login", isOn: $model.launchAtLogin)
                     Divider()
                     ToggleRow(title: "Show in menu bar", isOn: $model.showMenuBarIcon)
@@ -79,7 +122,7 @@ struct SettingsView: View {
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
-        .frame(width: 440, height: 648)
+        .frame(width: 440, height: 724)
         .onReceive(timer) { _ in model.refresh() }
     }
 
@@ -197,7 +240,7 @@ final class SettingsWindowController {
     private func makeWindow() -> NSWindow {
         let hosting = NSHostingView(rootView: SettingsView(model: model))
         hosting.sizingOptions = []
-        let size = NSSize(width: 440, height: 648)
+        let size = NSSize(width: 440, height: 724)
 
         let background: NSView
         if #available(macOS 26.0, *) {

@@ -9,7 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let suggester = AccentSuggester(spellChecker: SystemSpellChecker(), frequencies: (try? WordFrequencies.bundled()) ?? WordFrequencies(tsv: ""))
-        tapController = EventTapController(engine: CorrectionEngine(suggester: suggester, detector: NLLanguageDetector()))
+        let detector = NLLanguageDetector()
+        tapController = EventTapController(
+            engine: CorrectionEngine(suggester: suggester, detector: detector),
+            corrector: TextCorrector(suggester: suggester, detector: detector)
+        )
 
         statusItem.button?.image = MenuBarIcon.make()
         statusItem.menu = {
@@ -56,6 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(languageItem)
 
         menu.addItem(.separator())
+        let shortcut = Settings.shortcut
+        let correct = NSMenuItem(title: "Correct Selection", action: #selector(correctSelection), keyEquivalent: shortcut.key.count == 1 ? shortcut.key.lowercased() : "")
+        correct.keyEquivalentModifierMask = shortcut.menuModifiers
+        menu.addItem(correct)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
 
         if !AXIsProcessTrusted() {
@@ -65,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Accentuate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         menu.items.forEach { if $0.action != #selector(NSApplication.terminate(_:)) { $0.target = self } }
+    }
+
+    @objc private func correctSelection() {
+        // Let the menu close first, so the frontmost app has its selection back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.tapController?.correctSelection() }
     }
 
     @objc private func openSettings() {

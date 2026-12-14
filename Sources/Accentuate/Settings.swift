@@ -30,6 +30,12 @@ enum Settings {
         set { set(newValue.rawValue, forKey: "sensitivity") }
     }
 
+    /// Corrects the text selected in the frontmost app.
+    static var shortcut: Shortcut {
+        get { defaults.dictionary(forKey: "shortcut").flatMap(Shortcut.init(plist:)) ?? .default }
+        set { set(newValue.plist, forKey: "shortcut") }
+    }
+
     static var languageSelection: LanguageSelection {
         Language.withID(language).map { .fixed($0) } ?? .auto
     }

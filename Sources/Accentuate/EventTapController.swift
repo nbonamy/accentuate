@@ -10,6 +10,9 @@ final class EventTapController {
 
     private let debug = ProcessInfo.processInfo.environment["ACCENTUATE_DEBUG"] != nil
     private var engine: CorrectionEngine
+    private let corrector: TextCorrector
+    /// Set while the settings window records a new shortcut, so pressing the current one does not fire it.
+    static var isRecordingShortcut = false
     private var frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     private var tap: CFMachPort?
     private let source = CGEventSource(stateID: .privateState)
@@ -20,8 +23,9 @@ final class EventTapController {
     private var pendingSince = Date()
     private var held: [CGEvent] = []
 
-    init(engine: CorrectionEngine) {
+    init(engine: CorrectionEngine, corrector: TextCorrector) {
         self.engine = engine
+        self.corrector = corrector
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in
@@ -91,6 +95,15 @@ final class EventTapController {
             releaseHeldEvents()
         }
 
+        // The shortcut works even when live correction is off or the app is excluded: it is an explicit request.
+        if debug, !event.flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl]) {
+            NSLog("Accentuate combo key \(event.getIntegerValueField(.keyboardEventKeycode)) flags \(event.flags.rawValue) shortcut \(Settings.shortcut.display) match \(Settings.shortcut.matches(event))")
+        }
+        if !Self.isRecordingShortcut, !IsSecureEventInputEnabled(), Settings.shortcut.matches(event) {
+            DispatchQueue.main.async { self.correctSelection() }
+            return nil
+        }
+
         guard Settings.enabled, !IsSecureEventInputEnabled(),
               !(frontmostBundleID.map(Settings.excludedApps.contains) ?? false) else {
             engine.process(.reset)
@@ -139,6 +152,77 @@ final class EventTapController {
               character.unicodeScalars.allSatisfy({ $0.value >= 0x20 && !(0xF700...0xF8FF).contains($0.value) })
         else { return nil } // navigation, function keys, escape, dead keys...
         return .character(character)
+    }
+
+    // MARK: Selected text
+
+    /// Copies the selection of the frontmost app, corrects it and pastes the result over it.
+    /// Your clipboard is put back afterwards.
+    func correctSelection() {
+        Task { @MainActor in await self.runSelectionCorrection() }
+    }
+
+    @MainActor private func runSelectionCorrection() async {
+        let pasteboard = NSPasteboard.general
+        let saved = Self.contents(of: pasteboard)
+        let before = pasteboard.changeCount
+
+        press(kVK_ANSI_C, flags: .maskCommand)
+        guard await waitForChange(of: pasteboard, from: before) else {
+            NSSound.beep() // nothing selected, or the app does not copy
+            return
+        }
+        defer { engine.process(.reset) }
+        guard let text = pasteboard.string(forType: .string), !text.isEmpty else {
+            Self.restore(saved, to: pasteboard)
+            NSSound.beep()
+            return
+        }
+
+        let fixed = corrector.corrected(text, selection: Settings.languageSelection)
+        if debug { NSLog("Accentuate selection: \(text) -> \(fixed)") }
+        guard fixed != text else {
+            Self.restore(saved, to: pasteboard)
+            return
+        }
+        pasteboard.clearContents()
+        pasteboard.setString(fixed, forType: .string)
+        press(kVK_ANSI_V, flags: .maskCommand)
+        // Give the app time to read the clipboard before we put yours back.
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        Self.restore(saved, to: pasteboard)
+    }
+
+    @MainActor private func waitForChange(of pasteboard: NSPasteboard, from count: Int) async -> Bool {
+        for _ in 0..<25 { // up to half a second; sleeping keeps the run loop (and our tap) going
+            if pasteboard.changeCount != count { return true }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return pasteboard.changeCount != count
+    }
+
+    private static func contents(of pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+        (pasteboard.pasteboardItems ?? []).map { item in
+            Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
+        }
+    }
+
+    private static func restore(_ items: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        guard !items.isEmpty else { return }
+        pasteboard.writeObjects(items.map { contents in
+            let item = NSPasteboardItem()
+            for (type, data) in contents { item.setData(data, forType: type) }
+            return item
+        })
+    }
+
+    private func press(_ keyCode: Int, flags: CGEventFlags) {
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: down)
+            event?.flags = flags
+            post(event)
+        }
     }
 
     // MARK: Posting

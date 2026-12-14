@@ -34,6 +34,7 @@ final class SettingsModel: ObservableObject {
     @Published var sensitivity: Sensitivity { didSet { Settings.sensitivity = sensitivity } }
     @Published var excludedApps: [ExcludedApp] { didSet { Settings.excludedApps = excludedApps.map(\.id) } }
     let languages = Language.available
+    @Published var shortcut: Shortcut { didSet { Settings.shortcut = shortcut } }
     @Published var accessibilityGranted = AXIsProcessTrusted()
 
     init() {
@@ -42,6 +43,7 @@ final class SettingsModel: ObservableObject {
         enabled = Settings.enabled
         language = Settings.language
         sensitivity = Settings.sensitivity
+        shortcut = Settings.shortcut
         excludedApps = Settings.excludedApps.map(ExcludedApp.init)
     }
 

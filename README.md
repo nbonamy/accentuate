@@ -18,6 +18,10 @@ Open **Settings** from the menu bar icon to:
 - hide the menu bar icon,
 - list apps where it should never correct.
 
+## Fix text you already wrote
+
+Select text in any app and press ⌃⌥⌘F (or pick **Correct Selection** in the menu). Accentuate adds the missing accents to the whole selection and leaves your clipboard as it was. The shortcut can be changed in Settings.
+
 ## Good to know
 
 - **Undo:** press Backspace right after a correction to get your original word back. It will not be corrected again.

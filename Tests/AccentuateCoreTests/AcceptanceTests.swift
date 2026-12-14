@@ -168,4 +168,22 @@ struct AcceptanceTests {
         let result = try restoreAccents(stripped(sentence) + " ", warmUp: false)
         #expect(result.trimmingCharacters(in: .whitespaces) == sentence)
     }
+
+    /// The shortcut on a selected block of text, with the real checker and detector.
+    @Test func correctsASelectedParagraph() throws {
+        let corrector = TextCorrector(
+            suggester: AccentSuggester(spellChecker: SystemSpellChecker(), frequencies: try WordFrequencies.bundled()),
+            detector: NLLanguageDetector()
+        )
+        let typed = """
+        Pour information, nous avons decide que nous allions mettre en vente notre bien.
+        Nous respecterons bien evidemment les contraintes legales par rapport a votre bail.
+        """
+        let expected = """
+        Pour information, nous avons décidé que nous allions mettre en vente notre bien.
+        Nous respecterons bien évidemment les contraintes légales par rapport à votre bail.
+        """
+        #expect(corrector.corrected(typed, selection: .auto) == expected)
+        #expect(corrector.corrected("let me check the build, then run $pre", selection: .auto) == "let me check the build, then run $pre")
+    }
 }
